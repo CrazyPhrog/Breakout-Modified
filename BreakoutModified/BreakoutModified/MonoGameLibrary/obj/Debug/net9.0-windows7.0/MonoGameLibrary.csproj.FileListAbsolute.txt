@@ -1,0 +1,15 @@
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\mgcb.tool.restore
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\bin\Debug\net9.0-windows7.0\Content\Arial.xnb
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\bin\Debug\net9.0-windows7.0\Content\SpriteMarker.xnb
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\bin\Debug\net9.0-windows7.0\MonoGameLibrary.deps.json
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\bin\Debug\net9.0-windows7.0\MonoGameLibrary.dll
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\bin\Debug\net9.0-windows7.0\MonoGameLibrary.pdb
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\MonoGameLibrary.csproj.AssemblyReference.cache
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\MonoGameLibrary.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\MonoGameLibrary.AssemblyInfoInputs.cache
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\MonoGameLibrary.AssemblyInfo.cs
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\MonoGameLibrary.csproj.CoreCompileInputs.cache
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\MonoGameLibrary.dll
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\refint\MonoGameLibrary.dll
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\MonoGameLibrary.pdb
+C:\Users\jimbo\Downloads\BreakoutModified-source\BreakoutModified\MonoGameLibrary\obj\Debug\net9.0-windows7.0\ref\MonoGameLibrary.dll

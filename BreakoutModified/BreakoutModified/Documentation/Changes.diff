@@ -1,0 +1,1149 @@
+--- original/BreakoutStep1/.config/dotnet-tools.json
++++ modified/BreakoutStep1/.config/dotnet-tools.json
+@@ -3,34 +3,34 @@
+   "isRoot": true,
+   "tools": {
+     "dotnet-mgcb": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb"
+       ]
+     },
+     "dotnet-mgcb-editor": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor"
+       ]
+     },
+     "dotnet-mgcb-editor-linux": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor-linux"
+       ]
+     },
+     "dotnet-mgcb-editor-windows": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor-windows"
+       ]
+     },
+     "dotnet-mgcb-editor-mac": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor-mac"
+       ]
+     }
+   }
+-}+}
+--- original/BreakoutStep1/Ball.cs
++++ modified/BreakoutStep1/Ball.cs
+@@ -1,111 +1,127 @@
++using System;
+ using Microsoft.Xna.Framework;
+ using Microsoft.Xna.Framework.Graphics;
+ using MonoGameLibrary.Sprite;
+-using MonoGameLibrary.Util;
+-using System;
+-using System.Collections.Generic;
+-using System.Linq;
+-using System.Text;
+-using System.Threading.Tasks;
+ 
+ namespace BreakoutStep1
+ {
+     public enum BallState { OnPaddleStart, Playing }
+ 
+-    public class Ball : DrawableSprite
++    public sealed class Ball : DrawableSprite
+     {
+-        public BallState State { get; private set; }
++        private readonly GameSession session;
++        private readonly BlockManager manager;
++        private readonly Paddle paddle;
++        public BallState State { get; private set; } = BallState.OnPaddleStart;
++        public event Action BallMissed;
+ 
+-        GameConsole console;
+-
+-        public Ball(Game game)
+-            : base(game)
++        public Ball(Game game, Paddle paddle, BlockManager manager, GameSession session) : base(game)
+         {
+-            this.State = BallState.OnPaddleStart;
+-            
+-            //Lazy load GameConsole
+-            console = (GameConsole)this.Game.Services.GetService(typeof(IGameConsole));
+-            if (console == null) //ohh no no console let's add a new one
+-            {
+-                console = new GameConsole(this.Game);
+-                this.Game.Components.Add(console);  //add a new game console to Game
+-            }
+-#if DEBUG
+-            this.ShowMarkers = true;
+-#endif
++            this.paddle = paddle; this.manager = manager; this.session = session;
++            UpdateOrder = 20; DrawOrder = 21; ShowMarkers = false;
+         }
+-
+-        public void SetInitialLocation()
+-        {
+-            this.Location = new Vector2(200, 300); //Hard coded position TODO fix this
+-        }
+-
+-        /// <summary>
+-        /// Launches ball
+-        /// </summary>
+-        /// <param name="gameTime"></param>
+-        public void LaunchBall(GameTime gameTime)
+-        {
+-            this.Speed = 190; //hard coded speed TODO fix this
+-            this.Direction = new Vector2(1, -1); //hard coded launch direction TODO fix this
+-            this.State = BallState.Playing;
+-            this.console.GameConsoleWrite("Ball Launched " + gameTime.TotalGameTime.ToString());
+-        }
+-
+         protected override void LoadContent()
+         {
+-            this.spriteTexture = this.Game.Content.Load<Texture2D>("ballSmall");
+-            SetInitialLocation();
++            spriteTexture = Game.Content.Load<Texture2D>("ballSmall");
++            ResetBall();
+             base.LoadContent();
+         }
+ 
+-        private void resetBall(GameTime gameTime)
++        public void ResetBall()
+         {
+-            this.Speed = 0;
+-            this.State = BallState.OnPaddleStart;
+-            this.console.GameConsoleWrite("Ball Reset " + gameTime.TotalGameTime.ToString());
++            State = BallState.OnPaddleStart; Speed = 0; Direction = Vector2.Zero;
++            if (spriteTexture != null) Dock();
++        }
++        private void Dock()
++        {
++            var p = paddle.Bounds;
++            Location = new Vector2(p.Center.X - spriteTexture.Width / 2f, p.Top - spriteTexture.Height - 2);
+         }
+ 
+-        public override void Update(GameTime gameTime)
++        public void LaunchBall()
+         {
+-            switch (this.State)
+-            {
+-                case BallState.OnPaddleStart:
+-                    break;
+-
+-                case BallState.Playing:
+-                    UpdateBall(gameTime);
+-                    break;
+-            }
+-
+-            base.Update(gameTime);
++            if (State != BallState.OnPaddleStart || session.State != GameState.Ready) return;
++            Speed = session.BallSpeed;
++            Direction = Vector2.Normalize(new Vector2(.45f, -1));
++            State = BallState.Playing; session.Launch();
+         }
+ 
+-        private void UpdateBall(GameTime gameTime)
++        public override void Update(GameTime time)
+         {
+-            this.Location += this.Direction * (this.Speed * gameTime.ElapsedGameTime.Milliseconds / 1000);
++            if (Game.IsActive)
++            {
++                if (State == BallState.OnPaddleStart) Dock();
++                else if (session.State == GameState.Playing)
++                    Move((float)time.ElapsedGameTime.TotalSeconds);
++            }
++            base.Update(time);
++        }
+ 
+-            //bounce off wall
+-            //Left and Right
+-            if ((this.Location.X + this.spriteTexture.Width > this.Game.GraphicsDevice.Viewport.Width)
+-                ||
+-                (this.Location.X < 0))
++        private void Move(float seconds)
++        {
++            // Resolve the earliest collision along the full movement path.
++            // The safety limit prevents an endless loop in pathological overlaps.
++            int impacts = 0;
++            while (seconds > .000001f && impacts++ < 12 && session.State == GameState.Playing)
+             {
+-                this.Direction.X *= -1;
+-            }
+-            //bottom Miss
+-            if (this.Location.Y + this.spriteTexture.Height > this.Game.GraphicsDevice.Viewport.Height)
+-            {
+-                //Should be miss and lose life
+-                //TODO Lose life here
+-                this.Direction.Y *= -1;
+-                console.GameConsoleWrite("Should lose life here!!!");
+-            }
++                Vector2 delta = Direction * Speed * seconds;
++                float earliest = 1f, nx = 0, ny = 0;
++                int kind = 0; // 1 wall, 2 paddle, 3 block, 4 bottom
++                MonogameBlock target = null;
++                Action<float, float, float, int> consider = (t, x, y, type) =>
++                {
++                    if (t >= 0 && t <= earliest)
++                    { earliest = t; nx = x; ny = y; kind = type; target = null; }
++                };
++                int w = spriteTexture.Width, h = spriteTexture.Height;
++                var vp = Game.GraphicsDevice.Viewport;
++                if (delta.X < 0) consider((0 - Location.X) / delta.X, 1, 0, 1);
++                if (delta.X > 0) consider((vp.Width - w - Location.X) / delta.X, -1, 0, 1);
++                if (delta.Y < 0) consider((Game1.PlayfieldTop - Location.Y) / delta.Y, 0, 1, 1);
++                if (delta.Y > 0) consider((vp.Height - h - Location.Y) / delta.Y, 0, -1, 4);
+ 
+-            //Top
+-            if (this.Location.Y < 0)
+-            {
+-                this.Direction.Y *= -1;
++                // Top-only paddle crossing; an underside or side overlap cannot bounce.
++                var p = paddle.Bounds;
++                if (delta.Y > 0 && Location.Y + h <= p.Top + .001f)
++                {
++                    float t = (p.Top - h - Location.Y) / delta.Y;
++                    float x = Location.X + delta.X * t;
++                    if (x + w > p.Left && x < p.Right) consider(t, 0, -1, 2);
++                }
++
++                foreach (var block in manager.Blocks)
++                {
++                    if (!block.IsSolid) continue;
++                    var b = block.Bounds;
++                    float t, bx, by;
++                    if (CollisionMath.Sweep(Location.X, Location.Y, delta.X, delta.Y, w, h,
++                        b.Left, b.Top, b.Right, b.Bottom, out t, out bx, out by) && t < earliest)
++                    { earliest = t; nx = bx; ny = by; kind = 3; target = block; }
++                }
++
++                Location += delta * earliest;
++                if (kind == 0) break;
++                seconds *= 1 - earliest;
++                if (kind == 4)
++                {
++                    BallMissed?.Invoke();
++                    ResetBall();
++                    break;
++                }
++                if (kind == 2)
++                {
++                    float offset = MathHelper.Clamp(
++                        (Location.X + w / 2f - p.Center.X) / (p.Width / 2f), -1, 1);
++                    float angle = offset * MathHelper.ToRadians(65);
++                    Direction = new Vector2((float)Math.Sin(angle), -(float)Math.Cos(angle));
++                }
++                else
++                {
++                    if (nx != 0) Direction.X *= -1;
++                    if (ny != 0) Direction.Y *= -1;
++                    if (kind == 3) manager.Hit(target, this);
++                }
++                Location += new Vector2(nx, ny) * .01f; // Separate to avoid duplicate damage.
+             }
+         }
+     }
+--- original/BreakoutStep1/Block.cs
++++ modified/BreakoutStep1/Block.cs
+@@ -1,55 +1,34 @@
+-using Microsoft.Xna.Framework;
+-using Microsoft.Xna.Framework.Graphics;
+-using MonoGameLibrary.Sprite;
+-using System;
+-using System.Collections.Generic;
+-using System.Linq;
+-using System.Text;
+-using System.Threading.Tasks;
+-
+ namespace BreakoutStep1
+ {
+     public enum BlockState { Normal, Hit, Broken }
+ 
++    // Graphics-independent durability. Broken blocks ignore additional contacts.
+     public class Block
+     {
+-        protected int hitCount; //Future use maybe should change state?
+-        protected uint blockID;
++        public int HitCount { get; private set; }
++        public int HitsRequired { get; private set; }
++        public BlockState BlockState { get; private set; }
+ 
+-        protected static uint blockCount;
++        public Block(int hitsRequired = 2) { Reset(hitsRequired); }
+ 
+-        public BlockState BlockState { get; set; }
+-
+-        public Block()
++        public void Reset(int hitsRequired)
+         {
+-            this.BlockState = BlockState.Normal;
+-            blockCount++;
+-            this.blockID = blockCount;
++            HitsRequired = System.Math.Max(1, hitsRequired);
++            HitCount = 0;
++            BlockState = BlockState.Normal;
+         }
+ 
+         public virtual void Hit()
+         {
+-            this.hitCount++;
+-            this.UpdateBlockState();
++            if (BlockState == BlockState.Broken) return;
++            HitCount++;
++            UpdateBlockState();
+         }
+ 
+         public virtual void UpdateBlockState()
+         {
+-            switch (this.hitCount)
+-            {
+-                case 0:
+-                    this.BlockState = BlockState.Normal;
+-                    break;
+-                case 1:
+-                    this.BlockState = BlockState.Hit;
+-                    break;
+-                case 2:
+-                    this.BlockState = BlockState.Broken;
+-                    break;
+-            }
+-
++            BlockState = HitCount >= HitsRequired ? BlockState.Broken
++                : HitCount > 0 ? BlockState.Hit : BlockState.Normal;
+         }
+     }
+-
+-    
+ }
+--- original/BreakoutStep1/BlockManager.cs
++++ modified/BreakoutStep1/BlockManager.cs
+@@ -0,0 +1,53 @@
++using System;
++using System.Collections.Generic;
++using Microsoft.Xna.Framework;
++
++namespace BreakoutStep1
++{
++    public sealed class BlockManager : GameComponent
++    {
++        private readonly List<MonogameBlock> blocks = new List<MonogameBlock>();
++        public IEnumerable<MonogameBlock> Blocks => blocks;
++        public int Remaining { get; private set; }
++        public event Action BlockDestroyed;
++        public event Action AllBlocksCleared;
++
++        public BlockManager(Game game) : base(game)
++        {
++            // Register a fixed pool once; level changes don't mutate Components mid-update.
++            for (int i = 0; i < 50; i++)
++            {
++                var block = new MonogameBlock(game);
++                block.Deactivate();
++                blocks.Add(block);
++                game.Components.Add(block);
++            }
++        }
++
++        public void LoadLevel(int level)
++        {
++            foreach (var b in blocks) b.Deactivate();
++            Remaining = 0;
++            int rows = level + 2; // Three, four, five rows.
++            for (int row = 0; row < rows; row++)
++            for (int col = 0; col < 10; col++)
++            {
++                // New arrangements provide gaps and different shot routes.
++                if (level == 2 && (row + col) % 5 == 0) continue;
++                if (level == 3 && row == 0 && (col < 2 || col > 7)) continue;
++                int hits = row == 0 || (level > 1 && (row + col) % 4 == 0) ? 2 : 1;
++                float x = (960 - (10 * 64 + 9 * 8)) / 2f + col * 72;
++                blocks[Remaining].Configure(new Vector2(x, 106 + row * 38), hits);
++                Remaining++;
++            }
++        }
++
++        public void Hit(MonogameBlock block, Ball ball)
++        {
++            if (!block.HitByBall(ball)) return;
++            Remaining--;
++            BlockDestroyed?.Invoke(); // One point only when the block disappears.
++            if (Remaining == 0) AllBlocksCleared?.Invoke();
++        }
++    }
++}
+--- original/BreakoutStep1/BreakoutStep1.csproj
++++ modified/BreakoutStep1/BreakoutStep1.csproj
+@@ -1,4 +1,4 @@
+-<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
++<Project Sdk="Microsoft.NET.Sdk">
+   <PropertyGroup>
+     <OutputType>WinExe</OutputType>
+     <TargetFramework>net9.0-windows7.0</TargetFramework>
+--- original/BreakoutStep1/CollisionMath.cs
++++ modified/BreakoutStep1/CollisionMath.cs
+@@ -0,0 +1,52 @@
++using System;
++
++namespace BreakoutStep1
++{
++    public static class CollisionMath
++    {
++        // Sweep a moving AABB against a stationary rectangle.
++        // px/py are ball top-left; dx/dy are displacement for this update.
++        // Expanding the target by the ball size turns this into a point/box test.
++        public static bool Sweep(float px, float py, float dx, float dy,
++            float width, float height, float left, float top, float right, float bottom,
++            out float fraction, out float nx, out float ny)
++        {
++            fraction = 0; nx = ny = 0;
++            left -= width; top -= height;
++            float xEntry, xExit, yEntry, yExit;
++            if (Math.Abs(dx) < 0.0000001f)
++            {
++                if (px <= left || px >= right) return false;
++                xEntry = float.NegativeInfinity; xExit = float.PositiveInfinity;
++            }
++            else
++            {
++                float a = (left - px) / dx, b = (right - px) / dx;
++                xEntry = Math.Min(a, b); xExit = Math.Max(a, b);
++            }
++            if (Math.Abs(dy) < 0.0000001f)
++            {
++                if (py <= top || py >= bottom) return false;
++                yEntry = float.NegativeInfinity; yExit = float.PositiveInfinity;
++            }
++            else
++            {
++                float a = (top - py) / dy, b = (bottom - py) / dy;
++                yEntry = Math.Min(a, b); yExit = Math.Max(a, b);
++            }
++
++            float entry = Math.Max(xEntry, yEntry), exit = Math.Min(xExit, yExit);
++            // Reject objects already inside or touching while moving away.
++            if (entry < -0.000001f || entry > 1 || entry >= exit || exit < 0) return false;
++            fraction = Math.Max(0, entry);
++            if (Math.Abs(xEntry - yEntry) < 0.000001f)
++            {
++                nx = dx > 0 ? -1 : 1;
++                ny = dy > 0 ? -1 : 1; // Corner: reflect both components.
++            }
++            else if (xEntry > yEntry) nx = dx > 0 ? -1 : 1;
++            else ny = dy > 0 ? -1 : 1;
++            return true;
++        }
++    }
++}
+--- original/BreakoutStep1/Content/Content.mgcb
++++ modified/BreakoutStep1/Content/Content.mgcb
+@@ -157,3 +157,13 @@
+ /processorParam:TextureFormat=Color
+ /build:paddleSmall.png
+ 
++
++#begin Arial.spritefont
++/importer:FontDescriptionImporter
++/processor:FontDescriptionProcessor
++/build:Arial.spritefont
++
++#begin SpriteMarker.png
++/importer:TextureImporter
++/processor:TextureProcessor
++/build:SpriteMarker.png
+--- original/BreakoutStep1/Game1.cs
++++ modified/BreakoutStep1/Game1.cs
+@@ -1,100 +1,79 @@
+ using Microsoft.Xna.Framework;
+ using Microsoft.Xna.Framework.Graphics;
+-using Microsoft.Xna.Framework.Input;
++using MonoGameLibrary.Util;
+ 
+ namespace BreakoutStep1
+ {
+-    /// <summary>
+-    /// This is the main type for your game.
+-    /// </summary>
+     public class Game1 : Game
+     {
+-        GraphicsDeviceManager graphics;
+-        SpriteBatch spriteBatch;
+-
+-        MonogameBlock b;
+-        Ball ball;
+-
+-        Paddle paddle;
++        public const int PlayfieldTop = 64;
++        private readonly GraphicsDeviceManager graphics;
++        private readonly GameSession session = new GameSession();
++        private readonly PaddleController controller;
++        private readonly BlockManager blocks;
++        private readonly Paddle paddle;
++        private readonly Ball ball;
+ 
+         public Game1()
+         {
+             graphics = new GraphicsDeviceManager(this);
++            graphics.PreferredBackBufferWidth = 960;
++            graphics.PreferredBackBufferHeight = 640;
+             Content.RootDirectory = "Content";
++            Window.Title = "Breakout Modification - Armored Blocks";
+ 
+-            b = new MonogameBlock(this);
+-            b.Location = new Vector2(400, 300);
+-            this.Components.Add(b);
+-
+-            ball = new Ball(this);
+-            this.Components.Add(ball);
+-
+-            paddle = new Paddle(this, ball);
+-            this.Components.Add(paddle);
+-            
++            // Explicit service setup replaces the starter's hidden GameConsole dependency.
++            var input = new InputHandler(this);
++            input.UpdateOrder = 0;
++            Components.Add(input);
++            controller = new PaddleController(input);
++            Components.Add(new GameCommandComponent(this, controller));
++            blocks = new BlockManager(this);
++            Components.Add(blocks);
++            paddle = new Paddle(this, controller, session);
++            Components.Add(paddle);
++            ball = new Ball(this, paddle, blocks, session);
++            Components.Add(ball);
++            Components.Add(new ScoreManager(this, session, blocks));
++            blocks.BlockDestroyed += session.AwardPoint;
++            blocks.AllBlocksCleared += session.BoardCleared;
++            ball.BallMissed += session.LoseBall;
++            blocks.LoadLevel(1);
+         }
+ 
+-        /// <summary>
+-        /// Allows the game to perform any initialization it needs to before starting to run.
+-        /// This is where it can query for any required services and load any non-graphic
+-        /// related content.  Calling base.Initialize will enumerate through any components
+-        /// and initialize them as well.
+-        /// </summary>
+-        protected override void Initialize()
++        internal void HandleCommands()
+         {
+-            // TODO: Add your initialization logic here
+-
+-            base.Initialize();
++            controller.HandleInput();
++            if (!IsActive) return;
++            if (controller.ExitPressed) { Exit(); return; }
++            if (controller.RestartPressed ||
++                (controller.LaunchPressed && (session.State == GameState.Won || session.State == GameState.Lost)))
++            {
++                session.Reset(); blocks.LoadLevel(1); paddle.SetInitialLocation(); ball.ResetBall();
++                return; // A restart press never also launches.
++            }
++            if (!controller.LaunchPressed) return;
++            if (session.State == GameState.LevelClear)
++            {
++                session.AdvanceLevel(); blocks.LoadLevel(session.Level);
++                paddle.SetInitialLocation(); ball.ResetBall();
++            }
++            else if (session.State == GameState.Ready) ball.LaunchBall();
+         }
+ 
+-        /// <summary>
+-        /// LoadContent will be called once per game and is the place to load
+-        /// all of your content.
+-        /// </summary>
+-        protected override void LoadContent()
++        protected override void Draw(GameTime time)
+         {
+-            // Create a new SpriteBatch, which can be used to draw textures.
+-            spriteBatch = new SpriteBatch(GraphicsDevice);
+-
+-            // TODO: use this.Content to load your game content here
+-            
+-        }
+-
+-        /// <summary>
+-        /// UnloadContent will be called once per game and is the place to unload
+-        /// game-specific content.
+-        /// </summary>
+-        protected override void UnloadContent()
+-        {
+-            // TODO: Unload any non ContentManager content here
+-        }
+-
+-        /// <summary>
+-        /// Allows the game to run logic such as updating the world,
+-        /// checking for collisions, gathering input, and playing audio.
+-        /// </summary>
+-        /// <param name="gameTime">Provides a snapshot of timing values.</param>
+-        protected override void Update(GameTime gameTime)
+-        {
+-            if (GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed || Keyboard.GetState().IsKeyDown(Keys.Escape))
+-                Exit();
+-
+-            // TODO: Add your update logic here
+-            
+-            base.Update(gameTime);
+-        }
+-
+-        /// <summary>
+-        /// This is called when the game should draw itself.
+-        /// </summary>
+-        /// <param name="gameTime">Provides a snapshot of timing values.</param>
+-        protected override void Draw(GameTime gameTime)
+-        {
+-            GraphicsDevice.Clear(Color.CornflowerBlue);
+-
+-            // TODO: Add your drawing code here
+-
+-            base.Draw(gameTime);
++            GraphicsDevice.Clear(new Color(17, 25, 43));
++            base.Draw(time);
+         }
+     }
++
++    // Input service updates first, then commands, paddle, and ball.
++    internal sealed class GameCommandComponent : GameComponent
++    {
++        private readonly Game1 game;
++        public GameCommandComponent(Game1 game, PaddleController controller) : base(game)
++        { this.game = game; UpdateOrder = 1; }
++        public override void Update(GameTime time) { game.HandleCommands(); }
++    }
+ }
+--- original/BreakoutStep1/GameSession.cs
++++ modified/BreakoutStep1/GameSession.cs
+@@ -0,0 +1,40 @@
++namespace BreakoutStep1
++{
++    public enum GameState { Ready, Playing, LevelClear, Won, Lost }
++
++    // All score/life/level transitions live here, independent of graphics and input.
++    public sealed class GameSession
++    {
++        public const int TotalLevels = 3;
++        public const int StartingLives = 3;
++        public GameState State { get; private set; } = GameState.Ready;
++        public int Score { get; private set; }
++        public int Lives { get; private set; } = StartingLives;
++        public int Level { get; private set; } = 1;
++        public float BallSpeed => 260 + (Level - 1) * 65;
++
++        public void Launch() { if (State == GameState.Ready) State = GameState.Playing; }
++        public void AwardPoint() { if (State == GameState.Playing) Score++; }
++        public void BoardCleared()
++        {
++            if (State == GameState.Playing)
++                State = Level == TotalLevels ? GameState.Won : GameState.LevelClear;
++        }
++        public void LoseBall()
++        {
++            if (State != GameState.Playing) return;
++            Lives--;
++            State = Lives == 0 ? GameState.Lost : GameState.Ready;
++        }
++        public void AdvanceLevel()
++        {
++            if (State != GameState.LevelClear) return;
++            Level++;
++            State = GameState.Ready;
++        }
++        public void Reset()
++        {
++            Score = 0; Lives = StartingLives; Level = 1; State = GameState.Ready;
++        }
++    }
++}
+--- original/BreakoutStep1/MonogameBlock.cs
++++ modified/BreakoutStep1/MonogameBlock.cs
+@@ -1,82 +1,56 @@
+ using Microsoft.Xna.Framework;
+ using Microsoft.Xna.Framework.Graphics;
+ using MonoGameLibrary.Sprite;
+-using System;
+-using System.Collections.Generic;
+-using System.Linq;
+-using System.Text;
+-using System.Threading.Tasks;
+ 
+ namespace BreakoutStep1
+ {
++    // The starter's drawable wrapper still contains a graphics-free Block.
+     public class MonogameBlock : DrawableSprite
+     {
+-        protected Block block;
++        private readonly Block block = new Block();
++        private Texture2D normalTexture, hitTexture;
++        public const int Width = 64, Height = 28;
++        public BlockState BlockState => block.BlockState;
++        public bool IsSolid => Visible && BlockState != BlockState.Broken;
++        public Rectangle Bounds => new Rectangle((int)Location.X, (int)Location.Y, Width, Height);
+ 
+-        protected string NormalTextureName, HitTextureName;
+-        protected Texture2D NormalTexture, HitTexture;
+-
+-        private BlockState blockstate;
+-        public BlockState BlockState
++        public MonogameBlock(Game game) : base(game)
+         {
+-            get { return this.block.BlockState; } //encapulsate block.BlockState
+-            set { this.block.BlockState =  value; }
+-        }
+-
+-        public MonogameBlock(Game game)
+-        : base(game)
+-        {
+-            this.block = new Block();
+-            NormalTextureName = "block_blue";
+-            HitTextureName = "block_bubble";
+-        }
+-
+-        protected virtual void updateBlockTexture()
+-        {
+-
+-            this.blockstate = this.block.BlockState;
+-            switch (block.BlockState)
+-            {
+-                case BlockState.Normal:
+-                    this.Visible = true;
+-                    this.spriteTexture = NormalTexture;
+-                    break;
+-                case BlockState.Hit:
+-                    this.spriteTexture = HitTexture;
+-                    break;
+-                case BlockState.Broken:
+-                    this.spriteTexture = NormalTexture;
+-                    //this.enabled = false;
+-                    this.Visible = false; //don't show block
+-
+-                    break;
+-            }
++            DrawOrder = 10;
++            ShowMarkers = false;
+         }
+ 
+         protected override void LoadContent()
+         {
+-            this.NormalTexture = this.Game.Content.Load<Texture2D>(NormalTextureName);
+-            this.HitTexture = this.Game.Content.Load<Texture2D>(HitTextureName);
+-            updateBlockTexture(); //notice this is in loadcontent not the constuctor
++            normalTexture = Game.Content.Load<Texture2D>("block_blue");
++            hitTexture = Game.Content.Load<Texture2D>("block_bubble");
++            spriteTexture = normalTexture;
+             base.LoadContent();
+         }
+ 
+-        public override void Update(GameTime gameTime)
++        public void Configure(Vector2 position, int hitsRequired)
+         {
+-            base.Update(gameTime);
+-            block.UpdateBlockState();
+-            UnityBlockUpdate();
++            Location = position;
++            block.Reset(hitsRequired);
++            Visible = true;
+         }
+ 
+-        protected virtual void UnityBlockUpdate()
++        public void Deactivate() { Visible = false; }
++        public bool HitByBall(Ball ball)
+         {
+-            updateBlockTexture();
++            if (!IsSolid) return false;
++            block.Hit();
++            if (BlockState == BlockState.Broken) Visible = false;
++            return BlockState == BlockState.Broken;
+         }
+ 
+-        public void HitByBall(Ball ball)
++        public override void Draw(SpriteBatch batch)
+         {
+-            this.block.Hit();
+-
++            // Use constant dimensions even though block_bubble.png is 1px shorter.
++            Texture2D texture = BlockState == BlockState.Hit ? hitTexture : normalTexture;
++            Color tint = block.HitsRequired == 2 && BlockState == BlockState.Normal
++                ? new Color(255, 191, 132) : Color.White;
++            batch.Draw(texture, Bounds, tint);
+         }
+     }
+ }
+--- original/BreakoutStep1/Paddle.cs
++++ modified/BreakoutStep1/Paddle.cs
+@@ -1,99 +1,48 @@
+ using Microsoft.Xna.Framework;
+ using Microsoft.Xna.Framework.Graphics;
+ using MonoGameLibrary.Sprite;
+-using MonoGameLibrary.Util;
+-using System;
+-using System.Collections.Generic;
+-using System.Linq;
+-using System.Text;
+-using System.Threading.Tasks;
+ 
+ namespace BreakoutStep1
+ {
+-    class Paddle : DrawableSprite
++    public sealed class Paddle : DrawableSprite
+     {
+-        //Service Dependencies
+-        GameConsole console;
++        private readonly PaddleController controller;
++        private readonly GameSession session;
++        public int PaddleWidth { get; private set; } = 112;
++        public const int PaddleHeight = 24;
++        public Rectangle Bounds => new Rectangle((int)Location.X, (int)Location.Y, PaddleWidth, PaddleHeight);
+ 
+-        //Dependencies
+-        PaddleController controller;
+-        Ball ball;      //Need reference to ball for collision
+-
+-        public Paddle(Game game, Ball b)
+-            : base(game)
++        public Paddle(Game game, PaddleController controller, GameSession session) : base(game)
+         {
+-            this.Speed = 200;
+-            this.ball = b;
+-            controller = new PaddleController(game, ball);
+-
+-            //Lazy load GameConsole
+-            console = (GameConsole)this.Game.Services.GetService(typeof(IGameConsole));
+-            if (console == null) //ohh no no console make a new one and add it to the game
+-            {
+-                console = new GameConsole(this.Game);
+-                this.Game.Components.Add(console);  //add a new game console to Game
+-            }
++            this.controller = controller; this.session = session;
++            Speed = 500; UpdateOrder = 10; DrawOrder = 20; ShowMarkers = false;
+         }
+ 
+         protected override void LoadContent()
+         {
+-            this.spriteTexture = this.Game.Content.Load<Texture2D>("paddleSmall");
+-#if DEBUG   //Show markers if we are in debug mode
+-            this.ShowMarkers = true;
+-#endif
++            spriteTexture = Game.Content.Load<Texture2D>("paddleBig");
+             SetInitialLocation();
+             base.LoadContent();
+         }
+ 
+         public void SetInitialLocation()
+         {
+-            this.Location = new Vector2(300, 450);  //Shouldn't hard code inital position TODO set to be realtive to windows size
++            PaddleWidth = 112 - (session.Level - 1) * 16;
++            Location = new Vector2((Game.GraphicsDevice.Viewport.Width - PaddleWidth) / 2f,
++                Game.GraphicsDevice.Viewport.Height - 54);
+         }
+ 
+-        Rectangle collisionRectangle;  //Rectangle for paddle collision uses just the top of the paddle instead of the whole sprite
+-
+-        public override void Update(GameTime gameTime)
++        public override void Update(GameTime time)
+         {
+-            //Update Collision Rect
+-            collisionRectangle = new Rectangle((int)this.Location.X, (int)this.Location.Y, this.spriteTexture.Width, 1);
+-
+-            //Deal with ball state
+-            switch (ball.State)
++            if (Game.IsActive && (session.State == GameState.Ready || session.State == GameState.Playing))
+             {
+-                case BallState.OnPaddleStart:
+-                    //Move the ball with the paddle until launch
+-                    UpdateMoveBallWithPaddle();
+-                    break;
+-                case BallState.Playing:
+-                    UpdateCheckBallCollision();
+-                    break;
++                Direction = controller.Direction;
++                Location += Direction * Speed * (float)time.ElapsedGameTime.TotalSeconds;
++                Location.X = MathHelper.Clamp(Location.X, 0, Game.GraphicsDevice.Viewport.Width - PaddleWidth);
+             }
+-
+-            //Movement from controller
+-            controller.HandleInput(gameTime);
+-
+-            this.Direction = controller.Direction;
+-            this.Location += this.Direction * (this.Speed * gameTime.ElapsedGameTime.Milliseconds / 1000);
+-
+-            KeepPaddleOnScreen();
+-            base.Update(gameTime);
++            base.Update(time);
+         }
+ 
+-        private void UpdateMoveBallWithPaddle()
+-        {
+-            ball.Speed = 0;
+-            ball.Direction = Vector2.Zero;
+-            ball.Location = new Vector2(this.Location.X + (this.LocationRect.Width / 2 - ball.SpriteTexture.Width / 2), this.Location.Y - ball.SpriteTexture.Height);
+-        }
+-
+-        private void UpdateCheckBallCollision()
+-        {
+-            //Ball Collsion
+-        }
+-
+-        private void KeepPaddleOnScreen()
+-        {
+-            this.Location.X = MathHelper.Clamp(this.Location.X, 0, this.Game.GraphicsDevice.Viewport.Width - this.spriteTexture.Width);
+-        }
++        public override void Draw(SpriteBatch batch) { batch.Draw(spriteTexture, Bounds, Color.White); }
+     }
+ }
+--- original/BreakoutStep1/PaddleController.cs
++++ modified/BreakoutStep1/PaddleController.cs
+@@ -1,48 +1,28 @@
+ using Microsoft.Xna.Framework;
+ using Microsoft.Xna.Framework.Input;
+ using MonoGameLibrary.Util;
+-using System;
+-using System.Collections.Generic;
+-using System.Linq;
+-using System.Text;
+-using System.Threading.Tasks;
+ 
+ namespace BreakoutStep1
+ {
+-    class PaddleController
++    // Input commands only: this controller no longer launches or owns a Ball.
++    public sealed class PaddleController
+     {
+-        InputHandler input;
+-        Ball ball; //maybe should delegate to parent
++        private readonly IInputHandler input;
+         public Vector2 Direction { get; private set; }
++        public bool LaunchPressed { get; private set; }
++        public bool RestartPressed { get; private set; }
++        public bool ExitPressed { get; private set; }
+ 
+-        public PaddleController(Game game, Ball ball)
++        public PaddleController(IInputHandler input) { this.input = input; }
++        public void HandleInput()
+         {
+-            input = (InputHandler)game.Services.GetService(typeof(IInputHandler));
+-            this.Direction = Vector2.Zero;
+-            this.ball = ball;   //need refernce to ball to be able to lanch ball could possibly use delegate here
+-        }
+-
+-        public void HandleInput(GameTime gametime)
+-        {
+-            this.Direction = Vector2.Zero;  //Start with no direction on each new upafet
+-
+-            //No need to sum input only uses left and right
+-            if (input.KeyboardState.IsKeyDown(Keys.Left))
+-            {
+-                this.Direction = new Vector2(-1, 0);
+-            }
+-            if (input.KeyboardState.IsKeyDown(Keys.Right))
+-            {
+-                this.Direction = new Vector2(1, 0);
+-            }
+-            //TODO add mouse controll?
+-
+-            //Up launches ball
+-            if (input.KeyboardState.WasKeyPressed(Keys.Up))
+-            {
+-                if (ball.State == BallState.OnPaddleStart) //Only Launch Ball is it's on paddle
+-                    this.ball.LaunchBall(gametime);
+-            }
++            var keyboard = input.KeyboardState;
++            int left = keyboard.IsKeyDown(Keys.Left) || keyboard.IsKeyDown(Keys.A) ? 1 : 0;
++            int right = keyboard.IsKeyDown(Keys.Right) || keyboard.IsKeyDown(Keys.D) ? 1 : 0;
++            Direction = new Vector2(right - left, 0);
++            LaunchPressed = input.WasKeyPressed(Keys.Space) || input.WasKeyPressed(Keys.Up);
++            RestartPressed = input.WasKeyPressed(Keys.R);
++            ExitPressed = keyboard.IsKeyDown(Keys.Escape);
+         }
+     }
+ }
+--- original/BreakoutStep1/ScoreManager.cs
++++ modified/BreakoutStep1/ScoreManager.cs
+@@ -0,0 +1,61 @@
++using Microsoft.Xna.Framework;
++using Microsoft.Xna.Framework.Graphics;
++
++namespace BreakoutStep1
++{
++    // Draws session data. It doesn't own collision or gameplay input.
++    public sealed class ScoreManager : DrawableGameComponent
++    {
++        private readonly GameSession session;
++        private readonly BlockManager blocks;
++        private SpriteBatch batch;
++        private SpriteFont font;
++        private Texture2D pixel;
++
++        public ScoreManager(Game game, GameSession session, BlockManager blocks) : base(game)
++        { this.session = session; this.blocks = blocks; DrawOrder = 100; }
++        protected override void LoadContent()
++        {
++            batch = new SpriteBatch(GraphicsDevice);
++            font = Game.Content.Load<SpriteFont>("Arial");
++            pixel = new Texture2D(GraphicsDevice, 1, 1);
++            pixel.SetData(new[] { Color.White });
++            base.LoadContent();
++        }
++
++        public override void Draw(GameTime time)
++        {
++            batch.Begin();
++            batch.Draw(pixel, new Rectangle(0, 0, 960, Game1.PlayfieldTop), new Color(32, 46, 69));
++            batch.DrawString(font, "SCORE " + session.Score + "     LIVES " + session.Lives
++                + "     LEVEL " + session.Level + "/" + GameSession.TotalLevels
++                + "     BLOCKS " + blocks.Remaining, new Vector2(22, 12), Color.White);
++            batch.DrawString(font, "Arrows / A D: move    Space / Up: launch or continue    R: restart    Esc: quit",
++                new Vector2(22, 35), new Color(167, 212, 238));
++            string title = "", detail = "";
++            switch (session.State)
++            {
++                case GameState.Ready: title = "READY"; detail = "Press Space or Up to launch"; break;
++                case GameState.LevelClear: title = "LEVEL CLEAR"; detail = "Press Space for a faster level and smaller paddle"; break;
++                case GameState.Won: title = "YOU WIN!"; detail = "All three levels cleared. Space to restart"; break;
++                case GameState.Lost: title = "GAME OVER"; detail = "No lives remaining. Space to restart"; break;
++            }
++            if (title.Length > 0)
++            {
++                batch.Draw(pixel, new Rectangle(100, 365, 760, 100), new Color(35, 53, 78));
++                Center(title, 382, 1.5f, Color.White);
++                Center(detail, 423, 1, new Color(163, 232, 231));
++            }
++            batch.End();
++            base.Draw(time);
++        }
++        private void Center(string text, float y, float scale, Color color)
++        {
++            Vector2 size = font.MeasureString(text) * scale;
++            batch.DrawString(font, text, new Vector2((960 - size.X) / 2, y), color,
++                0, Vector2.Zero, scale, SpriteEffects.None, 0);
++        }
++        protected override void UnloadContent()
++        { pixel.Dispose(); batch.Dispose(); base.UnloadContent(); }
++    }
++}
+--- original/MonoGameLibrary/.config/dotnet-tools.json
++++ modified/MonoGameLibrary/.config/dotnet-tools.json
+@@ -3,34 +3,34 @@
+   "isRoot": true,
+   "tools": {
+     "dotnet-mgcb": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb"
+       ]
+     },
+     "dotnet-mgcb-editor": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor"
+       ]
+     },
+     "dotnet-mgcb-editor-linux": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor-linux"
+       ]
+     },
+     "dotnet-mgcb-editor-windows": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor-windows"
+       ]
+     },
+     "dotnet-mgcb-editor-mac": {
+-      "version": "3.8.5.1",
++      "version": "3.8.6",
+       "commands": [
+         "mgcb-editor-mac"
+       ]
+     }
+   }
+-}+}
+--- original/MonoGameLibrary/MonoGameLibrary.csproj
++++ modified/MonoGameLibrary/MonoGameLibrary.csproj
+@@ -1,4 +1,4 @@
+-<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
++<Project Sdk="Microsoft.NET.Sdk">
+   <PropertyGroup>
+     <OutputType>Library</OutputType>
+     <TargetFramework>net9.0-windows7.0</TargetFramework>
+--- original/Tests/Program.cs
++++ modified/Tests/Program.cs
+@@ -0,0 +1,52 @@
++using BreakoutStep1;
++
++int count = 0;
++void Check(bool result, string name)
++{
++    if (!result) throw new Exception("FAIL: " + name);
++    Console.WriteLine("PASS: " + name); count++;
++}
++
++var block = new Block(2);
++Check(block.BlockState == BlockState.Normal, "Block starts Normal");
++block.Hit();
++Check(block.BlockState == BlockState.Hit && block.HitCount == 1, "First armored hit");
++block.Hit(); block.Hit();
++Check(block.BlockState == BlockState.Broken && block.HitCount == 2, "Broken ignores extra hit");
++block.Reset(1); block.Hit();
++Check(block.BlockState == BlockState.Broken, "One-hit block");
++
++var session = new GameSession();
++Check(session.State == GameState.Ready && session.Lives == 3, "Initial ready and lives");
++session.LoseBall(); Check(session.Lives == 3, "Cannot lose a ball while Ready");
++session.Launch(); session.AwardPoint(); session.BoardCleared();
++Check(session.State == GameState.LevelClear && session.Score == 1, "Clear state and score");
++float speed = session.BallSpeed;
++session.AdvanceLevel();
++Check(session.Level == 2 && session.BallSpeed > speed && session.State == GameState.Ready, "Harder level");
++session.Launch(); session.BoardCleared(); session.AdvanceLevel();
++session.Launch(); session.BoardCleared();
++Check(session.State == GameState.Won, "Third level win");
++session.Reset();
++for (int i = 0; i < 3; i++) { session.Launch(); session.LoseBall(); }
++session.LoseBall();
++Check(session.State == GameState.Lost && session.Lives == 0, "Three misses lose once each");
++session.Reset();
++Check(session.Score == 0 && session.Level == 1 && session.Lives == 3, "Restart clears run");
++
++float t, nx, ny;
++bool hit = CollisionMath.Sweep(0, 40, 200, 0, 16, 16, 100, 20, 164, 80, out t, out nx, out ny);
++Check(hit && Math.Abs(t - .42f) < .00001 && nx == -1 && ny == 0, "Fast left face contact");
++hit = CollisionMath.Sweep(200, 40, -100, 0, 16, 16, 100, 20, 164, 80, out t, out nx, out ny);
++Check(hit && nx == 1, "Right face");
++hit = CollisionMath.Sweep(120, -50, 0, 100, 16, 16, 100, 20, 164, 80, out t, out nx, out ny);
++Check(hit && ny == -1 && Math.Abs(t - .54f) < .00001, "Top face");
++hit = CollisionMath.Sweep(120, 110, 0, -60, 16, 16, 100, 20, 164, 80, out t, out nx, out ny);
++Check(hit && ny == 1, "Bottom face");
++hit = CollisionMath.Sweep(84, 40, -100, 0, 16, 16, 100, 20, 164, 80, out t, out nx, out ny);
++Check(!hit, "Touching while moving away does not re-hit");
++hit = CollisionMath.Sweep(0, 100, 200, 0, 16, 16, 100, 20, 164, 80, out t, out nx, out ny);
++Check(!hit, "Miss outside slab");
++hit = CollisionMath.Sweep(0, 0, 100, 100, 16, 16, 100, 100, 164, 128, out t, out nx, out ny);
++Check(hit && nx == -1 && ny == -1, "Corner reflects both axes");
++Console.WriteLine("Passed " + count + " checks.");
+--- original/Tests/RulesChecks.csproj
++++ modified/Tests/RulesChecks.csproj
+@@ -0,0 +1,12 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++    <TargetFramework>net9.0</TargetFramework>
++    <ImplicitUsings>enable</ImplicitUsings>
++  </PropertyGroup>
++  <ItemGroup>
++    <Compile Include="../BreakoutStep1/Block.cs" Link="Block.cs" />
++    <Compile Include="../BreakoutStep1/GameSession.cs" Link="GameSession.cs" />
++    <Compile Include="../BreakoutStep1/CollisionMath.cs" Link="CollisionMath.cs" />
++  </ItemGroup>
++</Project>

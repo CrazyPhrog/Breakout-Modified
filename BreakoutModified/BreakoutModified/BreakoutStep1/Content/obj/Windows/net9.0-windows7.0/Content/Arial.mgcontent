@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PipelineBuildEvent xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <SourceFile>C:/Users/jimbo/Downloads/BreakoutModified-source/BreakoutModified/BreakoutStep1/Content/Arial.spritefont</SourceFile>
+  <SourceTime>2026-12-08T19:39:20.0683738-06:00</SourceTime>
+  <DestFile>C:/Users/jimbo/Downloads/BreakoutModified-source/BreakoutModified/BreakoutStep1/Content/bin/Windows/Content/Arial.xnb</DestFile>
+  <DestTime>2026-12-08T20:26:27.6643396-06:00</DestTime>
+  <Importer>FontDescriptionImporter</Importer>
+  <ImporterTime>2026-10-08T06:48:48-05:00</ImporterTime>
+  <Processor>FontDescriptionProcessor</Processor>
+  <ProcessorTime>2026-10-08T06:48:48-05:00</ProcessorTime>
+  <Dependencies />
+  <BuildAsset />
+  <BuildOutput />
+</PipelineBuildEvent>

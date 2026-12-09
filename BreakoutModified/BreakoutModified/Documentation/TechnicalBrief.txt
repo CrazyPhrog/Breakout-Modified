@@ -1,0 +1,54 @@
+TECHNICAL DOCUMENTATION BRIEF: ARMORED BREAKOUT
+
+Modification description
+The single-block starter becomes a three-level Breakout game. Some blocks break on one hit; armored blocks take two and change texture after the first contact. A destroyed block awards one point. Later boards change layout, raise ball speed and shorten the paddle. This asks the player to aim returns and manage risk as levels progress. Three missed balls cause a loss; clearing the final board causes a win. Explicit result screens let the player replay.
+
+Structural changes
+Modified Block: graphics-independent durability, hit count, reset and encapsulated state. Broken blocks cannot accept repeated damage.
+Modified MonogameBlock: retains the original HAS-A Block relationship and inherited DrawableSprite drawing. Configures each pooled block and draws both textures at fixed dimensions.
+Added BlockManager (GameComponent): creates and registers a pool of 50 MonogameBlocks, loads patterns, knows each block's state, tracks Remaining and emits BlockDestroyed/AllBlocksCleared events.
+Modified Ball: remains a DrawableSprite. Owns movement and reflection, references Paddle for its bounds and BlockManager for active block contacts. Raises BallMissed rather than managing score itself.
+Modified Paddle: retains inherited rendering and clamped transform-style movement; owns its dimensions and controller reference. Collision response moves into Ball so each impact has one owner.
+Modified PaddleController: consumes IInputHandler, exposes movement/launch/restart/exit commands and no longer owns a Ball.
+Added GameSession: owns score, lives, level and game state without graphics/input dependencies.
+Added ScoreManager (DrawableGameComponent): displays GameSession values and result panels; it does not mutate gameplay.
+Modified Game1: composes/registers components, subscribes events and coordinates commands. GameCommandComponent updates after InputHandler and before paddle/ball movement.
+
+Relationships and dependencies
+Game1 owns GameSession, BlockManager, PaddleController, Paddle, Ball and ScoreManager.
+InputHandler -> PaddleController -> Paddle / game command handling.
+Ball -> Paddle bounds and BlockManager contact handling.
+BlockManager -> MonogameBlock -> Block state.
+BlockManager destruction event -> GameSession.AwardPoint.
+BlockManager clear event -> GameSession.BoardCleared.
+Ball miss event -> GameSession.LoseBall.
+ScoreManager reads GameSession and BlockManager.
+Explicit InputHandler registration removes the starter's incidental dependence on GameConsole creating the input service.
+
+State changes
+Block: Normal -> Broken for standard blocks; Normal -> Hit -> Broken for armored blocks. Reset returns to Normal. Hit and state setters are guarded/encapsulated.
+Ball: OnPaddleStart -> Playing on launch; a miss returns to OnPaddleStart.
+GameSession: Ready -> Playing; Playing -> Ready after a nonfatal miss; Playing -> Lost on the third miss; Playing -> LevelClear when a nonfinal board empties; LevelClear -> Ready for the next board; final board -> Won. Restart resets score, lives, level, board, paddle, and ball. A restart press never also launches.
+Separating ball state from game state prevents a docked ball from accidentally resuming a lost run.
+
+Bug fixes
+1. Replaced bottom-wall bouncing/debug message with a miss event and life transition.
+2. Implemented missing paddle collision; descending top crossings only, with an angle based on contact offset.
+3. Added missing ball/block collision and reflection. Swept AABB checks the entire movement path rather than only final overlap.
+4. After a collision the ball moves slightly outside the surface. Outgoing boundary contacts are rejected, avoiding repeated damage from a single overlap.
+5. Normalized launch direction so diagonal launch does not increase nominal speed.
+6. Replaced elapsed-time Milliseconds component with TotalSeconds.
+7. Paddle moves before ball docking/collision so the ball uses current paddle bounds.
+8. Wall reflections use time of contact and separation instead of unconditionally flipping velocity while outside the screen.
+9. Fixed block collision dimensions independent of texture: block_blue is 32x32 while block_bubble is 32x31.
+10. Broken-block damage is ignored and remaining-count/score changes occur once on actual destruction.
+11. Copied original Arial.spritefont and SpriteMarker.png sources into game Content and added pipeline entries; this avoids relying on loose precompiled files.
+12. Removed the unnecessary WindowsDesktop SDK label while retaining UseWindowsForms. Matched local tool manifests to the existing 3.8.6 package references.
+
+Maintainability and limitations
+The graphics-independent rules are directly linked into the package-free console test project. Events separate state changes from rendering. Stable pooled components avoid changing Game.Components during collision enumeration. CollisionMath has no graphics dependencies and can be tested separately.
+Tradeoffs retained: the professor's DrawableSprite owns a SpriteBatch per sprite, so there are more Begin/End calls than a centralized renderer would use. Existing unused library utilities/assets remain to preserve the starter structure. Block layout assumes a fixed 960x640 window. Collision uses axis-aligned rectangles, not pixel-perfect round-ball collision. Moving-paddle collision samples the paddle's current position rather than sweeping the paddle itself. A 12-impact safeguard bounds work per update; an extreme pathological overlap can discard remaining frame motion. These are documented simplifications, not hidden claims of production-ready physics.
+
+Validation
+The authoring environment has no .NET SDK or Windows runtime. C# compilation, included rule checks and Windows play-tests are pending. An independent Python model checked face/corner sweep times, moving-away rejection and layout counts. XML, project references, MGCB source paths and ZIP integrity were checked. Use TestChecklist.txt to record actual Windows results.
+

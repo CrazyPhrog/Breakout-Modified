@@ -1,4 +1,4 @@
-BREAKOUT MODIFICATION - based on professor's BreakoutStep1
+BREAKOUT MODIFICATION 
 
 Open BreakoutStep1.sln in Visual Studio 2022. Requires the .NET 9 SDK (your starter already targets .NET 9). MonoGame framework/content packages remain version 3.8.6. Select BreakoutStep1 as Startup Project. Restore packages, then F5.
 
